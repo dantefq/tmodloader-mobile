@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Security.Cryptography;
@@ -52,6 +53,9 @@ static class RegistryImageTests
         registry.Initialize(6196);
         var image = registry.ReadItemImage(registry.ItemType("ImageTest/IconItem"));
         Check(image.Width == 2 && image.Height == 1 && image.CopyRgba()[3] == 255);
+        Check(ReferenceEquals(image, registry.ReadImage("ImageTest/Images/Icon")));
+        Reject<NotSupportedException>(() => registry.ReadImage("Terraria/Images/Inventory_Back"));
+        Reject<KeyNotFoundException>(() => registry.ReadImage("Unloaded/Images/Icon"));
         Check(ReferenceEquals(image, registry.ReadItemImage(registry.ItemType("ImageTest/AliasItem"))));
         Check(registry.ImageCacheResidentBytes == 8);
         var packet = registry.PrepareItemTexture(registry.ItemType("ImageTest/IconItem"));

@@ -40,6 +40,12 @@ The repository contains our Java, C#, JavaScript and Python source. Game files, 
 
 Tooling uses Python, Node.js, .NET SDK, JDK, Android SDK, a pinned Mono runtime and Frida Gadget. Individual scripts provide `--help`. Some require local dependencies and private validation reports from earlier steps; a fresh clone is not a self-contained build environment.
 
+Check ADB, the device architecture, and whether Terraria and the companion instrumentation are present without starting the game:
+
+```powershell
+python tools/start_mobile.py --serial <ADB_SERIAL> --check
+```
+
 For an already built compatible companion, save and exit the world first:
 
 ```powershell

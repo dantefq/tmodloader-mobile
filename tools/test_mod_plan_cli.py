@@ -23,18 +23,19 @@ def run_checks(dotnet_root, lab_root):
             size >>= 7
         return bytes(prefix) + bytes([size]) + data
 
-    def fixture(name, version, dependency=None):
+    def fixture(name, version, dependency=None, loader='2026.8.3.0'):
         info = text('version') + text(version)
         if dependency:
-            info += text('modReferences') + text(dependency) + text('')
-            info += text('sortAfter') + text(dependency.split('@')[0]) + text('')
+            references = [part.strip() for part in dependency.split(',')]
+            info += text('modReferences') + b''.join(map(text, references)) + text('')
+            info += text('sortAfter') + b''.join(text(ref.split('@')[0]) for ref in references) + text('')
         info += text('')
         # Deliberately invalid DLL bytes. A metadata-only plan must never load it.
         assembly = b'not an executable assembly'
         payload = text(name) + text(version) + struct.pack('<i', 2)
         payload += text('Info') + struct.pack('<ii', len(info), len(info))
         payload += text(name + '.dll') + struct.pack('<ii', len(assembly), len(assembly)) + info + assembly
-        data = b'TMOD' + text('2026.8.3.0') + hashlib.sha1(payload).digest() + bytes(256) + struct.pack('<i', len(payload)) + payload
+        data = b'TMOD' + text(loader) + hashlib.sha1(payload).digest() + bytes(256) + struct.pack('<i', len(payload)) + payload
         path = folder / (name + '-' + version + '.tmod'); path.write_bytes(data)
         return path
 
@@ -55,6 +56,29 @@ def run_checks(dotnet_root, lab_root):
     assert missing_plan['issues'][0]['code'] == 'missing-dependency'
     old = subprocess.run([*command, 'client', str(child), str(outdated)], capture_output=True, text=True, timeout=30)
     assert old.returncode == 2 and json.loads(old.stdout)['issues'][0]['code'] == 'dependency-too-old'
+    # Mirror the public dependency shape with synthetic archives and dummy DLLs.
+    infernum = fixture('InfernumMode', '2.0.1.35', 'CalamityMod, SubworldLibrary, Luminance')
+    calamity = fixture('CalamityMod', '2.2.2', 'CalamityModMusic')
+    subworld = fixture('SubworldLibrary', '1.0')
+    luminance = fixture('Luminance', '1.0')
+    music = fixture('CalamityModMusic', '1.0', loader='2026.7.3.0')
+    stack = [infernum, calamity, subworld, luminance, music]
+    originals.update({path: path.read_bytes() for path in stack})
+    stack_result = subprocess.run([*command, 'client', '--target-loader', '2026.8.3.0', *map(str, stack)],
+                                  capture_output=True, text=True, timeout=30)
+    stack_plan = json.loads(stack_result.stdout)
+    assert stack_result.returncode == 0 and stack_plan['valid']
+    order = stack_plan['order']
+    assert set(order) == {path.stem.rsplit('-', 1)[0] for path in stack}
+    assert order.index('CalamityModMusic') < order.index('CalamityMod') < order.index('InfernumMode')
+    assert all(order.index(name) < order.index('InfernumMode') for name in ('SubworldLibrary', 'Luminance'))
+    assert not stack_plan['assembly_executed'] and not stack_plan['compatibility_verified']
+    assert stack_plan['target_loader_version'] == '2026.8.3.0'
+    assert {row['name'] for row in stack_plan['artifacts'] if not row['target_loader_exact_match']} == {'CalamityModMusic'}
+    broken_stack = subprocess.run([*command, 'client', *map(str, stack[:-1])], capture_output=True, text=True, timeout=30)
+    broken_plan = json.loads(broken_stack.stdout)
+    assert broken_stack.returncode == 2 and not broken_plan['valid'] and broken_plan['order'] == []
+    assert broken_plan['issues'][0]['code'] == 'missing-dependency'
     invalid = folder / 'invalid.tmod'; invalid.write_bytes(b'TMOD')
     malformed = subprocess.run([*command, 'client', str(invalid)], capture_output=True, text=True, timeout=30)
     assert malformed.returncode == 3 and malformed.stdout == '' and 'InvalidDataException' in malformed.stderr

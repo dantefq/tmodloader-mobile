@@ -38,7 +38,15 @@
 
 Инструменты используют Python, Node.js, .NET SDK, JDK, Android SDK, закреплённый Mono runtime и Frida Gadget. Параметры отдельных скриптов доступны через `--help`. Части проверок нужны локальные зависимости и закрытые отчёты предыдущих этапов; свежий clone не является автономным окружением сборки.
 
-Для уже собранного совместимого companion сначала сохранить мир и выйти:
+Проверка подключения ADB, архитектуры, установки Terraria и регистрации companion без запуска игры:
+
+```powershell
+python tools/start_mobile.py --serial <ADB_SERIAL> --check
+```
+
+Для возврата к обычному запуску через ADB сохраните мир, выйдите в главное меню и выполните `python tools/start_mobile.py --serial <ADB_SERIAL> --vanilla --saved-and-exited`.
+
+Для запуска уже собранного совместимого companion сначала сохраните мир и выйдите:
 
 ```powershell
 python tools/start_mobile.py --serial <ADB_SERIAL> --managed-demo --saved-and-exited

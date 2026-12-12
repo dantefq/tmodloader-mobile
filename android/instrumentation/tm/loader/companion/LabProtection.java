@@ -3,7 +3,6 @@ package tm.loader.companion;
 import android.content.Context;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import org.json.JSONObject;
 
@@ -21,13 +20,10 @@ final class LabProtection {
                 if(done!=bytes.length)throw new Exception("Protection config truncated");
             }
             enabled=new JSONObject(new String(bytes,StandardCharsets.UTF_8)).getBoolean("enabled");
-        }else save();
+        }else setEnabled(enabled);
     }
-    void save() throws Exception {
-        File temp=new File(file.getParentFile(),file.getName()+".tmp");
-        try(FileOutputStream out=new FileOutputStream(temp)) {
-            out.write(("{\"enabled\":"+enabled+"}").getBytes(StandardCharsets.UTF_8));out.getFD().sync();
-        }
-        if(!temp.renameTo(file))throw new Exception("Cannot save protection config");
+    void setEnabled(boolean requested) throws Exception {
+        SettingsFile.replace(file, ("{\"enabled\":"+requested+"}").getBytes(StandardCharsets.UTF_8));
+        enabled=requested;
     }
 }

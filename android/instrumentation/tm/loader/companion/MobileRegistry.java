@@ -8,7 +8,7 @@ import org.json.JSONObject;
 
 final class MobileRegistry {
     final File file;
-    final JSONArray mods;
+    JSONArray mods;
     MobileRegistry(Context target, Context own, String incoming) throws Exception {
         file = new File(target.getFilesDir(), "tmloader/mods.json");
         if (file.isFile()) mods = new JSONArray(read(new FileInputStream(file)));
@@ -21,7 +21,7 @@ final class MobileRegistry {
             if (index < 0 && mods.length() >= 16) throw new IllegalArgumentException("Maximum 16 mods");
             if (index < 0) mods.put(mod); else mods.put(index, mod);
         }
-        save();
+        save(mods);
     }
     static void validate(JSONObject mod) throws Exception {
         if (!"terraria-mobile-json-v1".equals(mod.getString("format"))) throw new IllegalArgumentException("Select a mobile JSON mod; PC .tmod is unsupported");
@@ -48,12 +48,17 @@ final class MobileRegistry {
             return new String(output.toByteArray(), StandardCharsets.UTF_8);
         }
     }
-    void save() throws Exception {
+    void setEnabled(int index, boolean enabled) throws Exception {
+        JSONArray updated = new JSONArray(mods.toString());
+        updated.getJSONObject(index).put("enabled", enabled);
+        save(updated);
+        mods = updated;
+    }
+
+    private void save(JSONArray updated) throws Exception {
         if (!file.getParentFile().isDirectory() && !file.getParentFile().mkdirs()) throw new IOException("Cannot create registry directory");
-        byte[] bytes = mods.toString(2).getBytes(StandardCharsets.UTF_8);
+        byte[] bytes = updated.toString(2).getBytes(StandardCharsets.UTF_8);
         if (bytes.length > 65536) throw new IllegalArgumentException("Registry exceeds 64 KiB");
-        File temp = new File(file.getParentFile(), "mods.json.tmp");
-        try (FileOutputStream output = new FileOutputStream(temp)) { output.write(bytes); output.getFD().sync(); }
-        if (!temp.renameTo(file)) throw new IOException("Cannot save registry");
+        SettingsFile.replace(file, bytes);
     }
 }

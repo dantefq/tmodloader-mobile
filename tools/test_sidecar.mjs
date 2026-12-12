@@ -23,6 +23,14 @@ assert.equal(api.known(api.bind(unknown,a,placeholder)),false);
 const retained=api.next(unknown,a,b,api.bind(unknown,a,placeholder));
 assert.equal(retained.items[0].data.opaque,'retained');
 assert.equal(retained.items[0].key,missing.key);
+assert.throws(()=>api.next(null,null,a,{...missing,data:{opaque:'я'.repeat(2200)}}),/exceeds laboratory limit/);
+const sizedRow={...unknown,items:[{...missing,data:{opaque:''}}]};
+const maxPayload=4096-1-Buffer.byteLength(JSON.stringify(sizedRow));
+sizedRow.items[0].data.opaque='a'.repeat(maxPayload);
+assert.equal(Buffer.byteLength(JSON.stringify(api.validate(sizedRow))+'\n'),4096);
+sizedRow.items[0].data.opaque+='a';
+assert.throws(()=>api.validate(sizedRow),/exceeds laboratory limit/);
+assert.throws(()=>api.validate({...first,items:[null]}),/Unsupported laboratory item/);
 for(const bad of [
     {...first,format:'pc-tplr'}, {...first,profile:'another-profile'}, {...first,playerSha256:'bad'},
     {...first,generation:0}, {...first,items:[]},

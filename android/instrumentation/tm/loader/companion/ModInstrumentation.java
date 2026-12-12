@@ -83,13 +83,18 @@ public final class ModInstrumentation extends Instrumentation {
                 for (int i = 0; i < jsonCount; i++) { names[i] = registry.mods.getJSONObject(i).getString("name"); enabled[i] = registry.mods.getJSONObject(i).getBoolean("enabled"); }
                 if (managed.available) { names[jsonCount] = "respawn-snapshot".equals(managed.mode) ? "ShorterRespawn (experimental lab bridge)" : "time-rate".equals(managed.mode) ? "Change Sleep Time (limited bridge)" : "mod-item".equals(managed.mode) ? "Own PC ModItem Demo (experimental)" : "global-item".equals(managed.mode) ? "Own PC GlobalItem Demo (limited API)" : "Own C# Sword Demo (not PC .tmod)"; enabled[jsonCount] = managed.enabled; }
                 AlertDialog.Builder menu=new AlertDialog.Builder(activity).setTitle("Mobile mods — reload character after changes")
-                    .setMultiChoiceItems(names, enabled, (dialog, index, checked) -> {
+                    .setMultiChoiceItems(names, enabled.clone(), (dialog, index, checked) -> {
                         try {
-                            if (index == protectionIndex) { protection.enabled=checked;protection.save(); }
-                            else if (index == jsonCount) { managed.enabled = checked; managed.save(); }
-                            else { registry.mods.getJSONObject(index).put("enabled", checked); registry.save(); }
+                            if (index == protectionIndex) protection.setEnabled(checked);
+                            else if (index == jsonCount) managed.setEnabled(checked);
+                            else registry.setEnabled(index, checked);
+                            enabled[index] = checked;
                         }
-                        catch (Exception ex) { Log.e("TMAL", "Registry save failed", ex); }
+                        catch (Exception ex) {
+                            ((AlertDialog)dialog).getListView().setItemChecked(index, enabled[index]);
+                            Log.e("TMAL", "Registry save failed", ex);
+                            android.widget.Toast.makeText(activity, "Could not save mod settings", android.widget.Toast.LENGTH_SHORT).show();
+                        }
                     }).setPositiveButton("Close", null);
                 if ("mod-item".equals(managed.mode)) menu.setNeutralButton("Test blade (45s)", (dialog, which) -> {
                     try {managed.requestBladeTest(false);}

@@ -49,7 +49,7 @@ public static class ManagedSwordDemo
         int count = 0;
         void Check(bool ok) { if (!ok) throw new InvalidOperationException("Foundation check " + count); count++; }
         var root = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
-        var archive = MobileTmodArchive.FromFile(Path.Combine(root, "PcModItemDemo.tmod"));
+        using var archive = MobileTmodArchive.OpenFile(Path.Combine(root, "PcModItemDemo.tmod"));
         Check(archive.Name == "PcModItemDemo" && archive.HasFile("Info"));
         var manifest = MobileModManifest.FromArchive(archive);
         Check(MobileModLoadPlan.Build(new[] { manifest }).IsValid);

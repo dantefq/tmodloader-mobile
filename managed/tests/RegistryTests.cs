@@ -42,6 +42,12 @@ static class RegistryTests
             Reject<NotSupportedException>(() => r.TryRestore(new TagCompound { ["format"] = 1, ["vanillaType"] = 3507 }, out _));
             Reject<InvalidOperationException>(() => r.Add(new TestMod(), Array.Empty<Type>()));
             var a = r.Create(6196); var b = r.Create(6196);
+            Check(a.ResearchUnlockCount == 25 && b.ResearchUnlockCount == 25, "Static defaults apply per item type");
+            Check(r.Create(6197).ResearchUnlockCount == 1, "Unconfigured modded type retains default research cost");
+            a.ResearchUnlockCount = 0;
+            Check(b.ResearchUnlockCount == 0 && r.Clone(b).ResearchUnlockCount == 0, "Instances and clones share research cost");
+            using (var independent = Registry(6196))
+                Check(independent.Create(6196).ResearchUnlockCount == 25, "Registry research costs stay isolated");
             Check(a.damage == 40 && a.Name == "Portable Blade", "Defaults and global chain");
             Check(a.ModItem != b.ModItem && ReferenceEquals(a.ModItem.Item, a), "Bound entity identity");
             a.GetGlobalItem<StatefulGlobal>().Counter = 17;
@@ -133,6 +139,7 @@ sealed class TestMod : Mod
 }
 sealed class ABlade : ModItem
 {
+    public override void SetStaticDefaults() => Item.ResearchUnlockCount = 25;
     public int Charges;
     public override void SetDefaults() { Item.damage = 37; Item.maxStack = 3; Item.SetNameOverride("Portable Blade"); }
     public override void SaveData(TagCompound tag) => tag["charges"] = Charges;

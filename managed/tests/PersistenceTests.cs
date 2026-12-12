@@ -156,13 +156,24 @@ static class PersistenceTests
             Check(MobileSidecarStore.Read(file, second).Slots.Count == 1, "Atomic replace publishes new generation");
             Check(MobileSidecarStore.ReadRecoverable(file, first, out var fromBackup).Binding.Matches(first) && fromBackup,
                   "Matching previous generation available from backup");
+            Reject<InvalidDataException>(() => MobileSidecarStore.RestoreBackup(file, first));
             var corruptPrimary = File.ReadAllBytes(file); corruptPrimary[^1] ^= 1; File.WriteAllBytes(file, corruptPrimary);
             Check(MobileSidecarStore.ReadRecoverable(file, first, out fromBackup).Binding.Matches(first) && fromBackup,
                   "Corrupt primary can recover exact matching backup");
             Reject<InvalidDataException>(() => MobileSidecarStore.ReadRecoverable(file, second, out _));
             Check(corruptPrimary.SequenceEqual(File.ReadAllBytes(file)), "Recovery reads do not overwrite corrupt evidence");
             Reject<InvalidDataException>(() => MobileSidecarStore.Write(file, secondDocument, first.Generation));
-            File.WriteAllBytes(file, secondDocument.Encode()); // Restore our test fixture to continue lock/replacement cases.
+            Reject<InvalidDataException>(() => MobileSidecarStore.RestoreBackup(file, second));
+            Check(corruptPrimary.SequenceEqual(File.ReadAllBytes(file)), "Mismatched backup leaves primary intact");
+            var backupBytes = File.ReadAllBytes(file + ".bak");
+            using (var gate = new FileStream(file + ".lock", FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                Reject<IOException>(() => MobileSidecarStore.RestoreBackup(file, first));
+            Check(MobileSidecarStore.RestoreBackup(file, first), "Exact backup repairs corrupt primary");
+            Check(backupBytes.SequenceEqual(File.ReadAllBytes(file + ".bak")), "Recovery retains the backup");
+            Check(!MobileSidecarStore.RestoreBackup(file, first), "Repeating recovery is a no-op");
+            File.Delete(file);
+            Check(MobileSidecarStore.RestoreBackup(file, first), "Exact backup repairs missing primary");
+            MobileSidecarStore.Write(file, secondDocument, first.Generation);
             using (var gate = new FileStream(file + ".lock", FileMode.Open, FileAccess.ReadWrite, FileShare.None))
                 Reject<IOException>(() => MobileSidecarStore.Write(file, secondDocument, second.Generation));
             var third = SidecarBinding.FromVanillaFile(profile, Guid.NewGuid(), vanilla);

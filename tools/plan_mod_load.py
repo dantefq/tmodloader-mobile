@@ -39,12 +39,14 @@ def main():
     parser.add_argument('--dotnet', type=Path, required=True)
     parser.add_argument('--lab', type=Path, required=True)
     parser.add_argument('--role', choices=('client', 'server'), default='client')
+    parser.add_argument('--target-loader', help='Report exact archive loader-version matches without changing graph validity')
     parser.add_argument('mods', type=Path, nargs='+', help='Explicitly selected .tmod files; no auto-enabling')
     args = parser.parse_args()
     if len(args.mods) > 1024:
         parser.error('At most 1024 selected files')
     command = build(args.dotnet, args.lab)
-    return subprocess.run([*command, args.role, *map(str, args.mods)], timeout=300).returncode
+    target = ['--target-loader', args.target_loader] if args.target_loader is not None else []
+    return subprocess.run([*command, args.role, *target, *map(str, args.mods)], timeout=300).returncode
 
 
 if __name__ == '__main__':

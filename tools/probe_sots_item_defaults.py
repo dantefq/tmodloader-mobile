@@ -16,7 +16,7 @@ import uuid
 
 from audit_content_reachability import build
 from inspect_mod_api import assembly_bytes, dnfile
-from managed_api_sources import API_SOURCES
+from managed_api_sources import API_SOURCES, HOST_SUPPORT_SOURCES
 
 ROOT = Path(__file__).resolve().parents[1]
 TMOD_SHA = '4642380a29751664afa9122f01a8cf4491232ef9cd7bdb40e15c6d8e4e7c3790'
@@ -179,11 +179,14 @@ def main():
         subprocess.run([str(args.dotnet / 'dotnet.exe'), str(args.dotnet / 'sdk/8.0.425/Roslyn/bincore/csc.dll'), '@' + str(rsp)], check=True, timeout=120)
         return output
     shim = compile('tModLoader.dll', API_SOURCES)
-    runner = compile('OriginalItemDefaultsProbe.dll', ['managed/tools/OriginalItemDefaultsProbe.cs'], [shim], True)
+    runner = compile('TerrariaMobile.ManagedDemo.dll',
+                     [*HOST_SUPPORT_SOURCES, 'managed/tools/OriginalItemDefaultsProbe.cs'], [shim], True)
     runner.with_suffix('.runtimeconfig.json').write_text(json.dumps({'runtimeOptions': {
         'tfm': 'net8.0', 'framework': {'name': 'Microsoft.NETCore.App', 'version': '8.0.31'}}}), encoding='utf-8')
-    result = subprocess.run([str(args.dotnet / 'dotnet.exe'), str(runner), str(original), args.type],
-                            capture_output=True, text=True, encoding='utf-8', check=True, timeout=30)
+    result = subprocess.run([str(args.dotnet / 'dotnet.exe'), str(runner), str(original), args.type, str(args.tmod)],
+                            capture_output=True, text=True, encoding='utf-8', timeout=30)
+    if result.returncode:
+        raise ValueError('Original item probe failed: ' + result.stderr.strip())
     report = json.loads(result.stdout)
     if report['content_type'] != args.type or report['original_assembly_executed'] is not True or any(
             report[k] is not False for k in ('mod_lifecycle_executed', 'static_defaults_executed',
@@ -194,6 +197,19 @@ def main():
             raise ValueError('Original defaults differ from shipped-source oracle')
     if len(report['snapshots']) != 2:
         raise ValueError('Expected independent instances')
+    if report['registry_roundtrip'] is not (args.type == TYPE and not report['unaudited_overrides']):
+        raise ValueError('Pinned registry result differs from the selected profile')
+    if args.type == TYPE and report['unaudited_overrides'] == ['SetStaticDefaults']:
+        static_scope = json.loads(subprocess.check_output(
+            [*command, str(original), args.type, 'SetStaticDefaults'], text=True, encoding='utf-8', timeout=60))
+        if static_scope['content_type'] != args.type or static_scope['root_methods'] != ['SetStaticDefaults']:
+            raise ValueError('Static defaults audit identity differs')
+        (folder / 'static-defaults-scope.json').write_text(json.dumps(static_scope, indent=2), encoding='utf-8')
+        local_methods = {method['name'] for method in static_scope['methods']}
+        report['static_defaults_external_members'] = sorted({
+            edge['target'] for edge in static_scope['dependencies'] if
+            edge['target'] not in local_methods and not edge['target'].startswith('SOTS.')
+        })
     require_hash(args.tmod.read_bytes(), TMOD_SHA)
     report.update(tmod_sha256=TMOD_SHA, dll_sha256=DLL_SHA, source_sha256=source_sha,
                   source_oracle_matched=True, independent_instances=2)
@@ -222,6 +238,10 @@ def main():
                   analyzer_source_sha256=hashlib.sha256((ROOT / 'managed/tools/ContentReachability.cs').read_bytes()).hexdigest(),
                   api_source_sha256={s: hashlib.sha256((ROOT / s).read_bytes()).hexdigest() for s in API_SOURCES})
     (folder / 'original-defaults-result.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
+    if report['registry_roundtrip']:
+        print('PASS pinned item restored through the managed registry and sidecar, with original image dimensions')
+    elif args.type == TYPE:
+        print('Registry roundtrip blocked by unaudited overrides: ' + ', '.join(report['unaudited_overrides']))
     print('PASS ' + args.type + ': two original defaults instances match shipped-source oracle; original RGBA decoded; full lifecycle/rendering/Android not tested')
 
 

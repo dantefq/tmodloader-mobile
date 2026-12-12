@@ -61,6 +61,17 @@ namespace Terraria
         public bool favorite { get => favorited; set => favorited = value; }
         private string nameOverride = "";
         public string Name => nameOverride;
+        internal Dictionary<int, int> ResearchCounts;
+        public int ResearchUnlockCount
+        {
+            get => ResearchCounts != null && ResearchCounts.TryGetValue(type, out int count) ? count : 0;
+            set
+            {
+                if (ResearchCounts == null || !ResearchCounts.ContainsKey(type))
+                    throw new NotSupportedException("Research counts require a registered managed item type");
+                ResearchCounts[type] = value;
+            }
+        }
         private DamageClass damageType = DamageClass.Default;
         public DamageClass DamageType { get => damageType; set => damageType = value ?? throw new ArgumentNullException(nameof(value)); }
         public bool CountsAsClass(DamageClass damageClass) => DamageType.CountsAsClass(damageClass);

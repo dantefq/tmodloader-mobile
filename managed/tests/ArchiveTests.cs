@@ -117,6 +117,17 @@ static class ArchiveTests
         {
             File.WriteAllBytes(file, archiveBytes());
             Check(MobileTmodArchive.FromFile(file).Count == 3, "Filesystem archive read");
+            using (var indexed = MobileTmodArchive.OpenFile(file))
+            {
+                Check(indexed.Sha256 == archive.Sha256, "File-backed archive identity");
+                Check(indexed.GetBytes("data/message.txt").SequenceEqual(text), "File-backed stored resource");
+                Check(indexed.GetBytes("data/repeated.bin").SequenceEqual(expanded), "File-backed compressed resource");
+                Reject<InvalidDataException>(() => indexed.GetBytes("data/repeated.bin", expanded.Length - 1));
+                System.Threading.Tasks.Parallel.Invoke(
+                    () => { if (!indexed.GetBytes("data/repeated.bin").SequenceEqual(expanded)) throw new Exception("Compressed concurrent read differs"); },
+                    () => { if (!indexed.GetBytes("data/message.txt").SequenceEqual(text)) throw new Exception("Stored concurrent read differs"); });
+                Check(true, "Concurrent file-backed entries use independent positions");
+            }
         }
         finally { File.Delete(file); }
         Console.WriteLine($"PASS {checks} TMOD resource checks; synthetic archive data only");

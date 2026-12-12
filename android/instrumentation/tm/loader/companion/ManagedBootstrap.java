@@ -25,7 +25,6 @@ final class ManagedBootstrap {
             if(prior.exists() && !prior.delete()) throw new Exception("Cannot clear stale own test command");
         }
         available = requested;
-        enabled = requested;
         if (requested) {
             String[] names = own.getAssets().list("managed");
             if (names == null || names.length == 0) throw new Exception("Build the managed companion before requesting C# demo");
@@ -59,28 +58,18 @@ final class ManagedBootstrap {
             if ("respawn-snapshot".equals(mode)) {
                 File config=new File(parent,"respawn-config.json");
                 if(!config.exists()) {
-                    try(FileOutputStream out=new FileOutputStream(config)) {
-                        out.write("{\"seconds\":3,\"adjust\":true}".getBytes(StandardCharsets.UTF_8));out.getFD().sync();
-                    }
+                    SettingsFile.replace(config, "{\"seconds\":3,\"adjust\":true}".getBytes(StandardCharsets.UTF_8));
                 }
             }
         }
-        save();
+        setEnabled(requested);
     }
-    void save() throws Exception {
-        File temp = new File(flag.getParentFile(), "managed-enabled.json.tmp");
-        try (FileOutputStream output = new FileOutputStream(temp)) {
-            output.write(("{\"enabled\":" + enabled + "}").getBytes(StandardCharsets.UTF_8));
-            output.getFD().sync();
-        }
-        if (!temp.renameTo(flag)) throw new Exception("Cannot save managed flag");
+    void setEnabled(boolean requested) throws Exception {
+        SettingsFile.replace(flag, ("{\"enabled\":" + requested + "}").getBytes(StandardCharsets.UTF_8));
+        enabled = requested;
     }
     private static void writeConfig(File file,int value) throws Exception {
-        File temp=new File(file.getParentFile(),file.getName()+".tmp");
-        try (FileOutputStream out=new FileOutputStream(temp)) {
-            out.write(("{\"multiplier\":"+value+"}").getBytes(StandardCharsets.UTF_8));out.getFD().sync();
-        }
-        if(!temp.renameTo(file))throw new Exception("Cannot save sleep config");
+        SettingsFile.replace(file, ("{\"multiplier\":"+value+"}").getBytes(StandardCharsets.UTF_8));
     }
     void toggleSleepMultiplier() throws Exception {
         if(!"time-rate".equals(mode))throw new Exception("Sleep mod unavailable");

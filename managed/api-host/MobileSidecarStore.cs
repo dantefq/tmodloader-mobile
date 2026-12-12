@@ -164,6 +164,24 @@ public static class MobileSidecarStore
             fromBackup = true; return backup;
         }
     }
+    public static bool RestoreBackup(string path, SidecarBinding expected)
+    {
+        string file = Resolve(path);
+        using var gate = new FileStream(file + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        SidecarDocument primary;
+        try { primary = ReadDocument(file); }
+        catch (Exception error) when (error is FileNotFoundException or EndOfStreamException or
+                                      InvalidDataException or ArgumentException or InvalidCastException)
+        {
+            var backup = ReadDocument(file + ".bak");
+            ValidateBinding(backup, expected);
+            Publish(file, backup.Encode(), overwrite: true);
+            return true;
+        }
+        ValidateBinding(primary, expected);
+        return false;
+    }
+
     public static void Write(string path, SidecarDocument document, Guid? expectedPreviousGeneration = null)
     {
         if (document == null) throw new ArgumentNullException(nameof(document));
@@ -182,6 +200,11 @@ public static class MobileSidecarStore
         }
         else if (expectedPreviousGeneration != null)
             throw new InvalidOperationException("Expected previous sidecar is missing");
+        Publish(file, data, keepPrevious: exists);
+    }
+
+    private static void Publish(string file, byte[] data, bool keepPrevious = false, bool overwrite = false)
+    {
         string temporary = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
@@ -189,8 +212,8 @@ public static class MobileSidecarStore
             {
                 output.Write(data); output.Flush(true);
             }
-            if (exists) File.Replace(temporary, file, file + ".bak");
-            else File.Move(temporary, file);
+            if (keepPrevious) File.Replace(temporary, file, file + ".bak");
+            else File.Move(temporary, file, overwrite);
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }

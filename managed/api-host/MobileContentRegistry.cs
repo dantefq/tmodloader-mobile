@@ -18,6 +18,8 @@ public sealed class MobileContentRegistry : IDisposable
     private readonly MobileRawImageCache imageCache;
     public MobileContentRegistry() : this(16 * 1024 * 1024) { }
     public MobileContentRegistry(int maxImageCacheBytes) => imageCache = new MobileRawImageCache(maxImageCacheBytes);
+    public MobileContentRegistry(int maxImageCacheBytes, int maxDecodedImageBytes)
+        => imageCache = new MobileRawImageCache(maxImageCacheBytes, 8192, maxDecodedImageBytes);
     public int ImageCacheResidentBytes => imageCache.ResidentBytes;
     public Guid ContentGeneration { get; } = Guid.NewGuid();
     private readonly SortedDictionary<string, ModItem> items = new(StringComparer.Ordinal);
@@ -39,6 +41,7 @@ public sealed class MobileContentRegistry : IDisposable
     private readonly List<ModType> loaded = new();
     private readonly List<Mod> startedMods = new();
     private readonly Dictionary<int, ModItem> byId = new();
+    private readonly Dictionary<int, int> researchCounts = new();
     private readonly Dictionary<Type, ModType> byType = new();
     private readonly Dictionary<string, ModType> byName = new(StringComparer.Ordinal);
     private readonly List<Recipe> recipes = new();
@@ -172,7 +175,8 @@ public sealed class MobileContentRegistry : IDisposable
         int id = firstItemId;
         foreach (var item in items.Values)
         {
-            var entity = new Item { type = id };
+            researchCounts.Add(id, 1);
+            var entity = new Item { type = id, ResearchCounts = researchCounts };
             item.Bind(entity); entity.ModItem = item; byId.Add(id++, item);
         }
         try
@@ -217,6 +221,12 @@ public sealed class MobileContentRegistry : IDisposable
     public MobileRawImage ReadItemImage(int itemType)
     {
         var resource = ResolveItemImage(itemType);
+        return imageCache.Get(resource.Archive, resource.Entry);
+    }
+    public MobileRawImage ReadImage(string qualifiedAsset)
+    {
+        RequireReady();
+        var resource = ResolveImage(qualifiedAsset);
         return imageCache.Get(resource.Archive, resource.Entry);
     }
     public MobileTexturePacket PrepareItemTexture(int itemType)
@@ -278,7 +288,12 @@ public sealed class MobileContentRegistry : IDisposable
         RequireReady();
         if (!byId.TryGetValue(itemType, out var item)) throw new KeyNotFoundException("Unregistered mod item");
         using var context = Enter();
-        ModContent.SplitName(item.Texture, out string domain, out string resource);
+        return ResolveImage(item.Texture);
+    }
+
+    private (MobileTmodArchive Archive, string Entry) ResolveImage(string qualifiedAsset)
+    {
+        ModContent.SplitName(qualifiedAsset, out string domain, out string resource);
         if (domain == "Terraria") throw new NotSupportedException("Vanilla atlas aliases require a native texture binding");
         if (!modsByName.TryGetValue(domain, out var provider)) throw new KeyNotFoundException("Texture provider is not loaded");
         if (provider.ResourceArchive == null) throw new FileNotFoundException("Texture provider has no resource archive");
@@ -352,7 +367,7 @@ public sealed class MobileContentRegistry : IDisposable
     {
         RequireReady();
         using var context = Enter();
-        var entity = new Item { type = type, damage = vanillaDamage };
+        var entity = new Item { type = type, damage = vanillaDamage, ResearchCounts = researchCounts };
         if (byId.TryGetValue(type, out var prototype))
         {
             var content = prototype.NewInstance(entity);
@@ -452,6 +467,7 @@ public sealed class MobileContentRegistry : IDisposable
         foreach (var mod in mods) { mod.BindResources(null); mod.Manifest = null; mod.RegistryOwner = null; }
         damageCatalog.Active = false; damageCatalog.Scope = null; damageClasses.Clear();
         loaded.Clear(); startedMods.Clear(); byId.Clear(); byName.Clear(); byType.Clear(); recipes.Clear();
+        researchCounts.Clear();
         items.Clear(); globals.Clear(); mods.Clear(); modsByName.Clear(); manifests.Clear(); loadOrder.Clear();
         systems.Clear(); configs.Clear(); timePowers.Clear();
         imageCache.Dispose();

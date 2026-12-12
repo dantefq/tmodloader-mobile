@@ -96,10 +96,20 @@ static class RawImageTests
             try { cache.Get(archive, "Images/Test.rawimg"); throw new Exception("Disposed cache used"); }
             catch (ObjectDisposedException) { checks++; }
         }
+        using (var cache = new MobileRawImageCache(maxResidentBytes: 16, maxDimension: 8192, maxDecodedBytes: 32))
+        {
+            var small = cache.Get(archive, "Images/Test.rawimg");
+            var largeArchive = Archive("Images/Large.rawimg", Image(1, 4, 2, new byte[32]));
+            var large = cache.Get(largeArchive, "Images/Large.rawimg");
+            Check(large.PixelByteCount == 32 && cache.Count == 1 && cache.ResidentBytes == 16);
+            Check(!ReferenceEquals(large, cache.Get(largeArchive, "Images/Large.rawimg")));
+            Reject(() => cache.Get(oversized, "Images/Large.rawimg"));
+            Check(ReferenceEquals(small, cache.Get(archive, "Images/Test.rawimg")));
+        }
         Console.WriteLine("PASS raw image parser: " + checks + " bounds/channel/ownership checks");
         if (args.Length is >= 1 and <= 3)
         {
-            var sourceArchive = args.Length > 1 ? MobileTmodArchive.FromFile(args[0]) : null;
+            using var sourceArchive = args.Length > 1 ? MobileTmodArchive.OpenFile(args[0]) : null;
             var original = args.Length == 1 ? MobileRawImage.Decode(File.ReadAllBytes(args[0])) :
                 MobileRawImage.FromArchive(sourceArchive, args[1]);
             if (args.Length == 3)

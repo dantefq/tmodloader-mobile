@@ -9,15 +9,15 @@ namespace TerrariaMobile.Serialization;
 // CPU-side image only. Does not create a texture or change a graphics device.
 public sealed class MobileRawImage
 {
-    private readonly byte[] pixels;
+    private readonly ReadOnlyMemory<byte> pixels;
     public int Width { get; }
     public int Height { get; }
     public int PixelByteCount => pixels.Length;
-    private MobileRawImage(int width, int height, byte[] rgba)
+    private MobileRawImage(int width, int height, ReadOnlyMemory<byte> rgba)
     {
         Width = width; Height = height; pixels = rgba;
     }
-    public byte[] CopyRgba() => (byte[])pixels.Clone();
+    public byte[] CopyRgba() => pixels.ToArray();
     // Lossless PNG transport for a future Unity LoadImage binding. No GPU work.
     public byte[] EncodePng()
     {
@@ -35,7 +35,7 @@ public sealed class MobileRawImage
             for (int row = 0; row < Height; row++)
             {
                 z.WriteByte(0); // No filtering: preserve byte/channel and row order.
-                z.Write(pixels, row * stride, stride);
+                z.Write(pixels.Span.Slice(row * stride, stride));
             }
         }
         WriteChunk(output, "IDAT", compressed.ToArray());
@@ -71,6 +71,9 @@ public sealed class MobileRawImage
             throw new ArgumentOutOfRangeException("Image limits outside supported bounds");
     }
     public static MobileRawImage Decode(byte[] data, int maxDimension = 8192, int maxPixelBytes = 64 * 1024 * 1024)
+        => Decode(data, maxDimension, maxPixelBytes, ownBuffer: false);
+
+    private static MobileRawImage Decode(byte[] data, int maxDimension, int maxPixelBytes, bool ownBuffer)
     {
         if (data == null) throw new ArgumentNullException(nameof(data));
         ValidateLimits(maxDimension, maxPixelBytes);
@@ -84,9 +87,8 @@ public sealed class MobileRawImage
         long count = (long)width * height * 4;
         if (count > maxPixelBytes || count + 12 != data.LongLength)
             throw new InvalidDataException("Raw image pixel length differs or exceeds budget");
-        var pixels = new byte[(int)count];
-        Buffer.BlockCopy(data, 12, pixels, 0, pixels.Length);
-        return new MobileRawImage(width, height, pixels);
+        ReadOnlyMemory<byte> rgba = data.AsMemory(12);
+        return new MobileRawImage(width, height, ownBuffer ? rgba : rgba.ToArray());
     }
 
     public static MobileRawImage FromArchive(MobileTmodArchive archive, string entry,
@@ -98,6 +100,6 @@ public sealed class MobileRawImage
         ValidateLimits(maxDimension, maxPixelBytes);
         var bytes = archive.GetBytes(entry, Math.Min(maxPixelBytes + 12, MobileTmodArchive.MaxEntryBytes));
         if (bytes == null) throw new FileNotFoundException("Raw image archive entry missing", entry);
-        return Decode(bytes, maxDimension, maxPixelBytes);
+        return Decode(bytes, maxDimension, maxPixelBytes, ownBuffer: true);
     }
 }

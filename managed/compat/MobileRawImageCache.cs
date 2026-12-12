@@ -8,7 +8,7 @@ namespace TerrariaMobile.Serialization;
 // this budget does not include references retained by callers or GPU memory.
 public sealed class MobileRawImageCache : IDisposable
 {
-    private readonly int budget, maxDimension;
+    private readonly int budget, maxDimension, maxDecodedBytes;
     private readonly object gate = new();
     private readonly Dictionary<(string Hash, string Entry), LinkedListNode<Cached>> entries = new();
     private readonly LinkedList<Cached> lru = new();
@@ -17,10 +17,15 @@ public sealed class MobileRawImageCache : IDisposable
     private sealed record Cached((string Hash, string Entry) Key, MobileRawImage Image);
 
     public MobileRawImageCache(int maxResidentBytes = 16 * 1024 * 1024, int maxDimension = 8192)
+        : this(maxResidentBytes, maxDimension, maxResidentBytes) { }
+
+    public MobileRawImageCache(int maxResidentBytes, int maxDimension, int maxDecodedBytes)
     {
         if (maxResidentBytes <= 0 || maxResidentBytes > MobileTmodArchive.MaxEntryBytes ||
+            maxDecodedBytes <= 0 || maxDecodedBytes > MobileTmodArchive.MaxEntryBytes ||
             maxDimension <= 0 || maxDimension > 32768) throw new ArgumentOutOfRangeException();
         budget = maxResidentBytes; this.maxDimension = maxDimension;
+        this.maxDecodedBytes = maxDecodedBytes;
     }
     public int ResidentBytes { get { lock (gate) return residentBytes; } }
     public int Count { get { lock (gate) return entries.Count; } }
@@ -40,7 +45,8 @@ public sealed class MobileRawImageCache : IDisposable
                 lru.Remove(cached); lru.AddFirst(cached); return cached.Value.Image;
             }
             // A failed read leaves existing cache entries and eviction order unchanged.
-            var image = MobileRawImage.FromArchive(archive, entry, maxDimension, budget);
+            var image = MobileRawImage.FromArchive(archive, entry, maxDimension, maxDecodedBytes);
+            if (image.PixelByteCount > budget) return image;
             while (residentBytes > budget - image.PixelByteCount)
             {
                 var last = lru.Last;

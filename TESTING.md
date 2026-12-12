@@ -8,6 +8,14 @@ The combined item/time build has item/sleep and item restoration evidence. Combi
 
 A build is not a runtime test; a probe is not game integration; static audit is not compatibility. Tests against our API do not emulate the complete game. Local collectors bind artifacts and copied managed files to hashes. Logs and visually reviewed screenshots support different claims. A queued command is not an executed test.
 
+On 2026-12-04 the main installed companion passed the ADB preflight on an Android 13 ARM64 phone. Terraria reached the main menu and the Mobile Mods dialog opened. A subsequent launch from the visually checked main menu passed the updated launcher checks for a new process, companion readiness, and Android activity launch. The game remained in the foreground. This check supplied no external mod and entered no world.
+
+A separate main-menu restart compared the paths and SHA-256 digests of all shell-readable files under the external Players and Worlds directories. The one available file matched; Worlds was empty. This covers startup on that device and leaves in-world saves and sidecar restoration unverified.
+
+The same installed game also reached the main menu in a new process after a direct Android activity launch. The Mobile Mods button was absent on the visually checked screen. This verifies returning to ordinary play with the companion still installed.
+
+On the installed companion, changing the Copper Sword Demo checkbox in Mobile Mods persisted into a new Terraria process. The Android controls were read back before the change, after it, after restarting and after restoring the initial setting. This covered preference persistence at the main menu; no character reload or in-world effect was checked.
+
 Source-only checks, from the repository root:
 
 ```powershell
@@ -18,6 +26,7 @@ node tools/test_texture_slot_lease.js
 node tools/test_content_table_lease.js
 node tools/test_texture_export.js
 python tools/test_combined_script.py
+python tools/test_start_mobile.py
 python tools/test_device_texture_teardown.py
 ```
 

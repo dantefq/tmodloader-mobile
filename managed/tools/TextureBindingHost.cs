@@ -41,7 +41,7 @@ static class TextureBindingHost
             if (Directory.GetFileSystemEntries(folder).Length != 0) throw new IOException("Refusing to overwrite an existing fixture");
             for (var p = new DirectoryInfo(folder); p != null; p = p.Parent)
                 if (Directory.Exists(Path.Combine(p.FullName, ".git"))) throw new IOException("Private resources must remain outside a checkout");
-            var source = MobileTmodArchive.FromFile(args[0], Convert.FromHexString(SourceArchive));
+            using var source = MobileTmodArchive.OpenFile(args[0], Convert.FromHexString(SourceArchive));
             var raw = source.GetBytes("Items/HelicopterParts.rawimg", 256 * 256 * 4 + 12);
             if (Hash(raw) != SourceImage) throw new InvalidDataException("Pinned source image differs");
             byte[] labArchive = LabArchive(raw);

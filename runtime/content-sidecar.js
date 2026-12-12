@@ -4,17 +4,19 @@ globalThis.TMALSidecar = (() => {
     const KEY='PcModItemDemo/TestBlade',FORMAT='tmal-lab-item-v1';
     const PLAYER='/storage/emulated/0/Android/data/com.and.games505.TerrariaPaid/Players/TMAL_Test.plr';
     const ROOT='/data/user/0/com.and.games505.TerrariaPaid/files/tmloader';
+    const LIMIT=4096;
     const digest=s=>typeof s==='string'&&/^[0-9a-f]{64}$/.test(s);
+    const utf8Length=text=>encodeURIComponent(text).replace(/%[0-9A-F]{2}/g,'x').length;
     function validate(row) {
         if(!row||row.format!==FORMAT||row.profile!=='TMAL_Test'||!digest(row.playerSha256)||
            !Number.isInteger(row.generation)||row.generation<1||row.generation>2147483646||
            !Array.isArray(row.items)||row.items.length!==1)throw Error('Unsupported laboratory sidecar');
-        const item=row.items[0],p=item.placeholder;
-        if(typeof item.key!=='string'||!/^[A-Za-z0-9_]{1,64}\/[A-Za-z0-9_]{1,64}$/.test(item.key)||
+        const item=row.items[0],p=item?.placeholder;
+        if(!item||typeof item.key!=='string'||!/^[A-Za-z0-9_]{1,64}\/[A-Za-z0-9_]{1,64}$/.test(item.key)||
            !Number.isInteger(item.slot)||item.slot<0||item.slot>=58||!p||p.type!==3507||p.damage!==5||
            p.stack!==1||p.prefix!==0||typeof p.favorite!=='boolean'||!item.data||
            typeof item.data!=='object'||Array.isArray(item.data))throw Error('Unsupported laboratory item');
-        if(JSON.stringify(row).length>4096)throw Error('Sidecar exceeds laboratory limit');
+        if(utf8Length(JSON.stringify(row))+1>LIMIT)throw Error('Sidecar exceeds laboratory limit');
         return row;
     }
     const samePlaceholder=(a,b)=>!!a&&!!b&&['type','damage','stack','prefix','favorite'].every(k=>a[k]===b[k]);
@@ -52,7 +54,7 @@ globalThis.TMALSidecar = (() => {
             const fd=open(c(file),524288|131072|1|64|512,384);
             if(fd<0)throw Error('Cannot open private sidecar temporary');
             try {
-                const data=c(text),length=unescape(encodeURIComponent(text)).length;let done=0;
+                const data=c(text),length=utf8Length(text);let done=0;
                 while(done<length) {const n=Number(write(fd,data.add(done),length-done));if(n<=0)throw Error('Sidecar write failed');done+=n;}
                 if(sync(fd)!==0)throw Error('Sidecar fsync failed');
             } finally {close(fd);}
@@ -60,16 +62,16 @@ globalThis.TMALSidecar = (() => {
         function replace(temp,target) {if(rename(c(temp),c(target))!==0)throw Error('Sidecar rename failed');}
         return {
             hash:()=>Checksum.compute('sha256',read(PLAYER,2097152,true)),
-            read:()=>access(c(path),0)!==0?null:validate(JSON.parse(read(path,4096))),
+            read:()=>access(c(path),0)!==0?null:validate(JSON.parse(read(path,LIMIT))),
             commit(row) {
                 const text=JSON.stringify(validate(row))+'\n';
                 syncWrite(path+'.tmp',text);
-                if(access(c(path),0)===0) {syncWrite(path+'.bak.tmp',read(path,4096));replace(path+'.bak.tmp',path+'.bak');}
+                if(access(c(path),0)===0) {syncWrite(path+'.bak.tmp',read(path,LIMIT));replace(path+'.bak.tmp',path+'.bak');}
                 replace(path+'.tmp',path);
                 const dir=open(c(ROOT),524288|65536,0);
                 if(dir<0)throw Error('Cannot open sidecar directory');
                 try {if(sync(dir)!==0)throw Error('Sidecar directory fsync failed');}finally{close(dir);}
-                const actual=JSON.parse(read(path,4096));validate(actual);
+                const actual=JSON.parse(read(path,LIMIT));validate(actual);
                 if(JSON.stringify(actual)!==JSON.stringify(row))throw Error('Sidecar readback differs');
             }
         };

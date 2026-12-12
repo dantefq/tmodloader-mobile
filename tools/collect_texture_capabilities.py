@@ -21,6 +21,8 @@ def main():
     p.add_argument('--lab', required=True, type=Path)
     p.add_argument('--expected-library-sha256', required=True)
     p.add_argument('--port', type=int, default=27043)
+    p.add_argument('--check-inventory-value', action='store_true',
+                   help='Also inspect whether the existing InventoryBack asset has a texture reference')
     p.add_argument('--adb', type=Path, default=Path.home() / 'AppData/Local/Android/Sdk/platform-tools/adb.exe')
     args = p.parse_args()
     lab = args.lab.resolve()
@@ -56,7 +58,7 @@ def main():
         digest = adb('shell', 'su', '-c', shlex.quote(command)).split()[0]
         if digest != args.expected_library_sha256:
             raise RuntimeError('Live library file hash differs; no metadata probe invoked')
-        report = script.exports_sync.inspect()
+        report = script.exports_sync.inspect(args.check_inventory_value)
         if adb('shell', 'pidof', PACKAGE) != pid:
             raise RuntimeError('Game process changed during inspection')
         if any(report[k] for k in ('game_methods_invoked', 'texture_created', 'hooks_installed', 'content_tables_changed', 'saves_accessed', 'gpu_upload_verified')):
@@ -64,6 +66,7 @@ def main():
         report.update(serial=args.serial, pid=int(pid), library_sha256=digest, library_path=path)
         (lab / 'texture-capabilities.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
         print(json.dumps({'status': 'metadata-collected', 'classes': len(report['classes']),
+                          'inventory_back': report['inventory_back'],
                           'game_methods_invoked': False, 'gpu_upload_verified': False}))
     finally:
         try:

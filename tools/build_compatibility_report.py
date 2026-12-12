@@ -11,6 +11,11 @@ def join(plan, signatures, time_signatures):
     times = {r['mod']:r for r in time_signatures['candidates']}
     if len(artifacts) != len(plan['artifacts']):
         raise ValueError('Duplicate dependency artifact')
+    names = {row['mod'] for row in signatures['candidates']}
+    if len(names) != len(signatures['candidates']) or len(times) != len(time_signatures['candidates']):
+        raise ValueError('Signature audit contains duplicate candidates')
+    if names != times.keys():
+        raise ValueError('Item and time/item audits cover different candidates')
     results = []
     for row in signatures['candidates']:
         artifact = artifacts.get(row['mod'])
@@ -18,7 +23,8 @@ def join(plan, signatures, time_signatures):
                 row['tmod_sha256'],row['version'],row['loader']):
             raise ValueError('Plan/signature artifact identity differs: '+row['mod'])
         time = times.get(row['mod'])
-        if time is None or (time['tmod_sha256'],time['assembly_sha256']) != (row['tmod_sha256'],row['assembly_sha256']):
+        if (time['tmod_sha256'],time['assembly_sha256'],time['version'],time['loader']) != (
+                row['tmod_sha256'],row['assembly_sha256'],row['version'],row['loader']):
             raise ValueError('Time/item audit identity differs: '+row['mod'])
         problems = [r for r in row['member_checks'] if r['status']!='exact-signature']
         overrides = [r for r in row['override_checks'] if r['status']!='exact-override']
@@ -42,7 +48,7 @@ def join(plan, signatures, time_signatures):
     return dict(format='terraria-mobile-compatibility-report-v1',assembly_executed=False,
         source_reports=['unified-small-mod-load-plan.json','small-mod-signatures.json','small-mod-time-signatures.json'],
         item_shim_sha256=signatures['shim_sha256'],time_shim_sha256=time_signatures['shim_sha256'],
-        dependency_order=plan['order'],candidates=results,
+        dependency_order=plan['order'],unaudited_artifacts=sorted(artifacts.keys()-names),candidates=results,
         limitations=['Report describes preflight decisions; no general Android importer consumes it yet.',
             'A valid dependency graph or exact signature does not prove runtime compatibility.',
             'Loader build versions are reported, not declared interchangeable; MethodSpec constraints and external runtime versions are unresolved.',

@@ -5,7 +5,7 @@ rpc.exports.moduleinfo = function () {
     const lib = Process.getModuleByName('libil2cpp.so');
     return { architecture: Process.arch, pointer_size: Process.pointerSize, library_path: lib.path };
 };
-rpc.exports.inspect = function () {
+rpc.exports.inspect = function (checkInventoryValue) {
     if (Process.arch !== 'arm64' || Process.pointerSize !== 8) throw Error('Native ARM64 required');
     const lib = Process.getModuleByName('libil2cpp.so');
     const api = (name, result, args) => new NativeFunction(lib.getExportByName('il2cpp_' + name), result, args);
@@ -75,6 +75,44 @@ rpc.exports.inspect = function () {
         if (mainImage === undefined) throw Error('Game assembly missing');
         const assets = api('class_from_name', 'pointer', ['pointer', 'pointer', 'pointer'])(mainImage, text('Terraria.GameContent'), text('TextureAssets'));
         if (assets.isNull()) throw Error('TextureAssets class missing');
+        const inventoryField = api('class_get_field_from_name', 'pointer', ['pointer', 'pointer'])(assets, text('InventoryBack'));
+        const inventoryBack = inventoryField.isNull() ? { declared: false } : {
+            declared: true,
+            type: typeName(api('field_get_type', 'pointer', ['pointer'])(inventoryField)),
+            static: (api('field_get_flags', 'uint', ['pointer'])(inventoryField) & 0x10) !== 0
+        };
+        inventoryBack.expected_asset_type = inventoryBack.static === true &&
+            inventoryBack.type === 'ReLogic.Content.Asset<Microsoft.Xna.Framework.Graphics.Texture2D>';
+        if (checkInventoryValue === true) {
+            if (!inventoryBack.expected_asset_type) throw Error('InventoryBack field metadata differs');
+            const value = Memory.alloc(8); value.writePointer(nil);
+            api('field_static_get_value', 'void', ['pointer', 'pointer'])(inventoryField, value);
+            const asset = value.readPointer();
+            inventoryBack.asset_present = !asset.isNull();
+            if (inventoryBack.asset_present) {
+                const handle = api('gchandle_new', 'uint', ['pointer', 'uchar'])(asset, 0);
+                if (!handle) throw Error('InventoryBack asset root allocation failed');
+                try {
+                    const target = api('gchandle_get_target', 'pointer', ['uint'])(handle);
+                    if (target.isNull()) throw Error('InventoryBack asset root lost its target');
+                    const klass = api('object_get_class', 'pointer', ['pointer'])(target);
+                    const texture = api('class_get_field_from_name', 'pointer', ['pointer'])(klass, text('Value'));
+                    const disposed = api('class_get_field_from_name', 'pointer', ['pointer'])(
+                        klass, text('<IsDisposed>k__BackingField'));
+                    if (texture.isNull() || disposed.isNull() ||
+                        typeName(api('field_get_type', 'pointer', ['pointer'])(texture)) !== 'Microsoft.Xna.Framework.Graphics.Texture2D' ||
+                        typeName(api('field_get_type', 'pointer', ['pointer'])(disposed)) !== 'System.Boolean')
+                        throw Error('InventoryBack asset value layout differs');
+                    const read = api('field_get_value', 'void', ['pointer', 'pointer', 'pointer']);
+                    const disposedValue = Memory.alloc(1);
+                    value.writePointer(nil);
+                    read(target, texture, value);
+                    read(target, disposed, disposedValue);
+                    inventoryBack.texture_reference_present = !value.readPointer().isNull();
+                    inventoryBack.disposed = disposedValue.readU8() !== 0;
+                } finally { api('gchandle_free', 'void', ['uint'])(handle); }
+            }
+        }
         const tableField = api('class_get_field_from_name', 'pointer', ['pointer', 'pointer'])(assets, text('Item'));
         if (tableField.isNull()) throw Error('Item texture table metadata missing');
         const value = Memory.alloc(8); value.writePointer(nil);
@@ -116,6 +154,7 @@ rpc.exports.inspect = function () {
                 methods: entryMethods, fields: entryFields };
         } finally { api('gchandle_free', 'void', ['uint'])(tableRoot); }
         return { format: 'mobile-texture-capabilities-v1', architecture: Process.arch, classes, texture_table: textureTable,
+            inventory_back: inventoryBack,
             game_methods_invoked: false, texture_created: false, hooks_installed: false,
             content_tables_changed: false, saves_accessed: false, gpu_upload_verified: false };
     } finally {
